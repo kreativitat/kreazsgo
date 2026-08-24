@@ -571,8 +571,20 @@ class KreaZSGoLifecycle
 	/** @return AccountingAccount */
 	private function account($number)
 	{
+		$sql = 'SELECT a.rowid FROM '.$this->db->prefix().'accounting_account a';
+		$sql .= ' WHERE a.entity='.$this->entity;
+		$sql .= " AND a.account_number='".$this->db->escape((string) $number)."'";
+		$sql .= ' AND a.active=1';
+		$sql .= ' AND a.fk_pcg_version IN (SELECT s.pcg_version';
+		$sql .= ' FROM '.$this->db->prefix().'accounting_system s';
+		$sql .= ' WHERE s.rowid='.(int) getDolGlobalInt('CHARTOFACCOUNTS').')';
+		$resql = $this->db->query($sql);
+		if (!$resql || $this->db->num_rows($resql) !== 1) {
+			throw new RuntimeException('Invalid active accounting account for entity '.$this->entity.': '.$number.'.');
+		}
+		$row = $this->db->fetch_object($resql);
 		$account = new AccountingAccount($this->db);
-		if ($account->fetch(0, (string) $number, true) <= 0 || (int) $account->entity !== $this->entity || empty($account->active)) {
+		if (!$row || $account->fetch((int) $row->rowid) <= 0 || empty($account->active)) {
 			throw new RuntimeException('Invalid active accounting account for entity '.$this->entity.': '.$number.'.');
 		}
 		return $account;
@@ -581,8 +593,19 @@ class KreaZSGoLifecycle
 	/** @return AccountingAccount */
 	private function accountById($id)
 	{
+		$sql = 'SELECT a.rowid FROM '.$this->db->prefix().'accounting_account a';
+		$sql .= ' WHERE a.rowid='.(int) $id;
+		$sql .= ' AND a.entity='.$this->entity;
+		$sql .= ' AND a.active=1';
+		$sql .= ' AND a.fk_pcg_version IN (SELECT s.pcg_version';
+		$sql .= ' FROM '.$this->db->prefix().'accounting_system s';
+		$sql .= ' WHERE s.rowid='.(int) getDolGlobalInt('CHARTOFACCOUNTS').')';
+		$resql = $this->db->query($sql);
+		if ($id <= 0 || !$resql || $this->db->num_rows($resql) !== 1) {
+			throw new RuntimeException('An invoice line has no valid entity accounting binding.');
+		}
 		$account = new AccountingAccount($this->db);
-		if ($id <= 0 || $account->fetch($id) <= 0 || (int) $account->entity !== $this->entity || empty($account->active)) {
+		if ($account->fetch($id) <= 0 || empty($account->active)) {
 			throw new RuntimeException('An invoice line has no valid entity accounting binding.');
 		}
 		return $account;
