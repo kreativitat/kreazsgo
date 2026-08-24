@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<AuditFile xmlns="urn:OECD:StandardAuditFile-Tax:PT_1.04_01">
+  <Header>
+    <AuditFileVersion>1.04_01</AuditFileVersion>
+    <CompanyID>TEST</CompanyID>
+    <TaxRegistrationNumber>999999990</TaxRegistrationNumber>
+    <TaxAccountingBasis>F</TaxAccountingBasis>
+    <CompanyName>KreaZSGo Test Source</CompanyName>
+    <BusinessName>KreaZSGo Test Source</BusinessName>
+    <CompanyAddress><AddressDetail>Test</AddressDetail><City>Lisbon</City><PostalCode>1000-001</PostalCode><Country>PT</Country></CompanyAddress>
+    <FiscalYear>2026</FiscalYear><StartDate>2026-01-01</StartDate><EndDate>2026-12-31</EndDate>
+    <CurrencyCode>EUR</CurrencyCode><DateCreated>2026-08-23</DateCreated>
+    <TaxEntity>Global</TaxEntity><ProductCompanyTaxID>TEST</ProductCompanyTaxID>
+    <SoftwareCertificateNumber>0</SoftwareCertificateNumber><ProductID>KreaZSGo/Test</ProductID><ProductVersion>1.1.0</ProductVersion>
+  </Header>
+  <MasterFiles>
+    <Customer>
+      <CustomerID>CUST-TEST</CustomerID><AccountID>Desconhecido</AccountID><CustomerTaxID>999999990</CustomerTaxID>
+      <CompanyName>KreaZSGo Test Customer</CompanyName>
+      <BillingAddress><AddressDetail>Test Street 1</AddressDetail><City>Lisbon</City><PostalCode>1000-001</PostalCode><Country>PT</Country></BillingAddress>
+      <SelfBillingIndicator>0</SelfBillingIndicator>
+    </Customer>
+    <Product><ProductType>S</ProductType><ProductCode>SVC-TEST</ProductCode><ProductGroup>TEST</ProductGroup><ProductDescription>Test service</ProductDescription><ProductNumberCode>SVC-TEST</ProductNumberCode></Product>
+  </MasterFiles>
+  <SourceDocuments>
+    <SalesInvoices>
+      <NumberOfEntries>1</NumberOfEntries><TotalDebit>0.00</TotalDebit><TotalCredit>100.00</TotalCredit>
+      <Invoice>
+        <InvoiceNo>FT TEST/1</InvoiceNo><ATCUD>0</ATCUD><DocumentStatus><InvoiceStatus>N</InvoiceStatus><InvoiceStatusDate>2026-08-23T12:00:00</InvoiceStatusDate><SourceID>test</SourceID><SourceBilling>P</SourceBilling></DocumentStatus>
+        <Hash>TEST-HASH-FT-1</Hash><HashControl>1</HashControl><Period>8</Period><InvoiceDate>2026-08-23</InvoiceDate><InvoiceType>FT</InvoiceType><SpecialRegimes><SelfBillingIndicator>0</SelfBillingIndicator><CashVATSchemeIndicator>0</CashVATSchemeIndicator><ThirdPartiesBillingIndicator>0</ThirdPartiesBillingIndicator></SpecialRegimes><SourceID>test</SourceID><SystemEntryDate>2026-08-23T12:00:00</SystemEntryDate><CustomerID>CUST-TEST</CustomerID>
+        <Line><LineNumber>1</LineNumber><ProductCode>SVC-TEST</ProductCode><ProductDescription>Test service</ProductDescription><Quantity>1</Quantity><UnitOfMeasure>UN</UnitOfMeasure><UnitPrice>100.00</UnitPrice><TaxPointDate>2026-08-23</TaxPointDate><Description>Test service</Description><CreditAmount>100.00</CreditAmount><Tax><TaxType>IVA</TaxType><TaxCountryRegion>PT</TaxCountryRegion><TaxCode>NOR</TaxCode><TaxPercentage>23.00</TaxPercentage></Tax><SettlementAmount>0.00</SettlementAmount></Line>
+        <DocumentTotals><TaxPayable>23.00</TaxPayable><NetTotal>100.00</NetTotal><GrossTotal>123.00</GrossTotal></DocumentTotals>
+      </Invoice>
+    </SalesInvoices>
+  </SourceDocuments>
+</AuditFile>

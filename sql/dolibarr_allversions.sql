@@ -1,0 +1,1 @@
+-- KreaZSGo uses versioned table creation files. No all-version data migration is required for 1.1.0.
