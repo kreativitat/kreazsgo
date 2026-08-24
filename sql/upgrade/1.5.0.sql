@@ -1,0 +1,41 @@
+CREATE TABLE IF NOT EXISTS llx_kreazsgo_outbound_payment (
+  rowid integer AUTO_INCREMENT PRIMARY KEY,
+  entity integer NOT NULL,
+  source_vat varchar(16) NOT NULL,
+  fk_paiement integer NOT NULL,
+  fk_user_creat integer NOT NULL,
+  status varchar(16) NOT NULL,
+  attempts integer DEFAULT 0 NOT NULL,
+  next_attempt datetime DEFAULT NULL,
+  last_attempt datetime DEFAULT NULL,
+  last_error text DEFAULT NULL,
+  payload_hash char(64) DEFAULT NULL,
+  zsgo_receipt_uid varchar(64) DEFAULT NULL,
+  zsgo_receipt_no varchar(128) DEFAULT NULL,
+  date_creation datetime NOT NULL,
+  date_success datetime DEFAULT NULL,
+  tms timestamp DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE INDEX uk_kreazsgo_outbound_payment (entity, fk_paiement),
+  INDEX idx_kreazsgo_outbound_status (entity, status, next_attempt),
+  INDEX idx_kreazsgo_outbound_receipt (entity, zsgo_receipt_uid)
+) ENGINE=innodb;
+
+CREATE TABLE IF NOT EXISTS llx_kreazsgo_outbound_payment_line (
+  rowid integer AUTO_INCREMENT PRIMARY KEY,
+  entity integer NOT NULL,
+  fk_outbound integer NOT NULL,
+  fk_paiement integer NOT NULL,
+  fk_facture integer NOT NULL,
+  source_invoice_uid varchar(255) NOT NULL,
+  source_invoice_no varchar(128) NOT NULL,
+  amount double(24,8) NOT NULL,
+  zsgo_receipt_uid varchar(64) DEFAULT NULL,
+  zsgo_allocation_uid varchar(255) DEFAULT NULL,
+  date_creation datetime NOT NULL,
+  tms timestamp DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE INDEX uk_kreazsgo_outbound_line (entity, fk_paiement, fk_facture),
+  UNIQUE INDEX uk_kreazsgo_outbound_allocation (entity, zsgo_receipt_uid, zsgo_allocation_uid),
+  INDEX idx_kreazsgo_outbound_line_parent (entity, fk_outbound),
+  INDEX idx_kreazsgo_outbound_line_invoice (entity, fk_facture),
+  INDEX idx_kreazsgo_outbound_line_source (entity, source_invoice_uid)
+) ENGINE=innodb;

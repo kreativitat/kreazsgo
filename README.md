@@ -4,6 +4,9 @@ KreaZSGo imports customer invoices from a ZS GO tenant into Dolibarr. It reads
 the authenticated ZS GO API first and retains Portuguese SAF-T 1.04_01 XML/ZIP
 upload as a controlled fallback.
 
+It can also create the corresponding ZS GO customer receipt when a native
+Dolibarr customer payment is allocated to an API-imported invoice.
+
 ## Safety model
 
 - Every import is scoped to the active Dolibarr entity and configured source VAT.
@@ -14,7 +17,8 @@ upload as a controlled fallback.
 - Net, VAT, and gross totals must reconcile to the cent before the transaction commits.
 - A dedicated entity-scoped audit table prevents duplicate source imports.
 - Draft, canceled, malformed, non-EUR, and unsupported source documents are rejected.
-- The integration is read-only toward ZS GO.
+- Outbound receipt creation uses a transactional local outbox and a separate
+  cron worker; an uncertain remote write is reconciled and is never blindly repeated.
 
 ## Requirements
 
@@ -31,13 +35,27 @@ password, warehouse, bank account, payment modes, ledger accounts, and journals
 separately in every Dolibarr entity that uses the integration.
 Dolibarr stores the password as an encrypted secure-key constant.
 
-After upgrading an already enabled installation to 1.4.0, disable and re-enable
-the module once in each intended entity so Dolibarr registers the cron and moves
-the menu entry. Then review and enable automatic import on the setup page.
+After upgrading an already enabled installation to 1.5.0, disable and re-enable
+the module once in each intended entity so Dolibarr installs the outbox tables,
+payment trigger, and both cron jobs. Then review the setup before enabling either
+automatic direction.
 
 Grant the read and import permissions only to the relevant users. The import
 page can preview API invoices by date or preview a SAF-T XML/ZIP before selected
 documents are imported. Both previews provide a form-scoped **Select all** button.
+
+Outbound payment synchronization is disabled by default. Before enabling it,
+select an active ZS GO receipt series, the `RC` document type, and explicit ZS GO
+payment methods for the configured Dolibarr transfer and card modes. Grant the
+KreaZSGo payment-export permission to the five-minute cron execution user.
+
+The payment trigger does not call ZS GO. It records eligible allocations in the
+same database transaction as the native payment. After commit, the cron worker
+preflights the current ZS GO pending balance, simulates one receipt per Dolibarr
+payment, creates it, and verifies the resulting fiscal receipt and allocations by
+direct readback. Partial payments and payments covering multiple imported
+invoices for the same ZS GO customer are supported. Allocations to invoices that
+were not imported from the API remain local.
 
 The manual importer is available under **Tools → ZS GO invoice import**. The
 module setup page can enable Dolibarr's native automatic-import job and select

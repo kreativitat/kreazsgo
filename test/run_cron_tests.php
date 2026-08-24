@@ -27,12 +27,14 @@ class KreaZSGoCronHarness extends KreaZSGoCron
 {
 	private $client;
 	private $importer;
+	private $outbound;
 
-	public function __construct($db, $client, $importer)
+	public function __construct($db, $client, $importer, $outbound = null)
 	{
 		parent::__construct($db);
 		$this->client = $client;
 		$this->importer = $importer;
+		$this->outbound = $outbound;
 	}
 
 	protected function createClient()
@@ -43,6 +45,11 @@ class KreaZSGoCronHarness extends KreaZSGoCron
 	protected function createImporter($entity)
 	{
 		return $this->importer;
+	}
+
+	protected function createOutbound($entity)
+	{
+		return $this->outbound;
 	}
 }
 
@@ -109,6 +116,21 @@ class KreaZSGoCronFakeImporter
 	}
 }
 
+class KreaZSGoCronFakeOutbound
+{
+	private $result;
+
+	public function __construct(array $result)
+	{
+		$this->result = $result;
+	}
+
+	public function processQueue($user)
+	{
+		return $this->result;
+	}
+}
+
 $conf->setEntityValues($db, 10);
 $user->fetch(1);
 $user->getrights();
@@ -166,4 +188,28 @@ if ($trackedCron->importLatestInvoices() !== 0
 	throw new RuntimeException('Tracked unpaid-to-paid reconciliation test failed. Output: '.$trackedCron->output);
 }
 
-echo "KreaZSGo cron tests: OK (entity scope, tracked paid transition, eligibility, duplicate skip, cap, and error reporting)\n";
+$conf->global->KREAZSGO_OUTBOUND_PAYMENT_ENABLED = 1;
+$outboundCron = new KreaZSGoCronHarness(
+	$db,
+	null,
+	null,
+	new KreaZSGoCronFakeOutbound(array('processed' => 2, 'succeeded' => 2, 'retry' => 0, 'reconcile' => 0, 'conflict' => 0))
+);
+$outboundCron->entity = 10;
+if ($outboundCron->exportCustomerPayments() !== 0
+	|| strpos($outboundCron->output, 'processed=2') === false
+	|| strpos($outboundCron->output, 'succeeded=2') === false) {
+	throw new RuntimeException('Outbound payment cron success reporting test failed. Output: '.$outboundCron->output);
+}
+$outboundFailureCron = new KreaZSGoCronHarness(
+	$db,
+	null,
+	null,
+	new KreaZSGoCronFakeOutbound(array('processed' => 1, 'succeeded' => 0, 'retry' => 0, 'reconcile' => 1, 'conflict' => 0))
+);
+$outboundFailureCron->entity = 10;
+if ($outboundFailureCron->exportCustomerPayments() !== -1 || strpos($outboundFailureCron->error, 'reconcile=1') === false) {
+	throw new RuntimeException('Outbound payment cron attention-state reporting test failed.');
+}
+
+echo "KreaZSGo cron tests: OK (entity scope, tracked paid transition, outbound receipts, eligibility, duplicate skip, cap, and error reporting)\n";

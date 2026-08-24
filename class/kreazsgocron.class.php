@@ -17,6 +17,7 @@
 
 require_once __DIR__.'/kreazsgoclient.class.php';
 require_once __DIR__.'/kreazsgoimporter.class.php';
+require_once __DIR__.'/kreazsgooutbound.class.php';
 require_once DOL_DOCUMENT_ROOT.'/core/lib/date.lib.php';
 
 /**
@@ -25,6 +26,7 @@ require_once DOL_DOCUMENT_ROOT.'/core/lib/date.lib.php';
 class KreaZSGoCron
 {
 	const JOB_LABEL = 'KreaZSGoAutomaticInvoiceImport';
+	const OUTBOUND_JOB_LABEL = 'KreaZSGoOutboundPaymentSync';
 	const DEFAULT_INTERVAL_MINUTES = 15;
 	const DEFAULT_LOOKBACK_DAYS = 31;
 	const DEFAULT_MAX_IMPORTS = 100;
@@ -198,6 +200,46 @@ class KreaZSGoCron
 	}
 
 	/**
+	 * Create or reconcile ZS GO receipts queued by committed Dolibarr payments.
+	 *
+	 * @return int Zero on success, negative when an item needs attention
+	 */
+	public function exportCustomerPayments()
+	{
+		global $conf, $user;
+
+		if (!getDolGlobalInt('KREAZSGO_OUTBOUND_PAYMENT_ENABLED', 0)) {
+			$this->output = 'KreaZSGo outbound customer-payment synchronization is disabled for entity '.(int) $conf->entity.'.';
+			return 0;
+		}
+		if ((int) $conf->entity <= 0 || ($this->entity > 0 && (int) $this->entity !== (int) $conf->entity)) {
+			return $this->fail('KreaZSGo outbound cron entity does not match the active Dolibarr entity.');
+		}
+		if (empty($user->id)) {
+			return $this->fail('KreaZSGo outbound cron requires a valid Dolibarr execution user.');
+		}
+		try {
+			$outbound = $this->createOutbound((int) $conf->entity);
+			$result = $outbound->processQueue($user);
+		} catch (Throwable $e) {
+			return $this->fail('KreaZSGo outbound payment synchronization failed: '.$e->getMessage());
+		}
+
+		$this->output = 'KreaZSGo outbound payments entity '.(int) $conf->entity.': processed='.$result['processed'];
+		$this->output .= ', succeeded='.$result['succeeded'].', retry='.$result['retry'];
+		$this->output .= ', reconcile='.$result['reconcile'].', conflict='.$result['conflict'].'.';
+		$failed = (int) $result['retry'] + (int) $result['reconcile'] + (int) $result['conflict'];
+		dol_syslog($this->output, $failed > 0 ? LOG_ERR : LOG_INFO);
+		if ($failed > 0) {
+			$this->error = $this->output;
+			$this->errors = array($this->output);
+			return -1;
+		}
+
+		return 0;
+	}
+
+	/**
 	 * Update the persisted schedule after setup changes without changing job state/history.
 	 *
 	 * @param DoliDB $db Database handler
@@ -246,6 +288,15 @@ class KreaZSGoCron
 	protected function createImporter($entity)
 	{
 		return new KreaZSGoImporter($this->db, $entity, getDolGlobalString('KREAZSGO_SOURCE_VAT'));
+	}
+
+	/**
+	 * @param int $entity Entity
+	 * @return KreaZSGoOutboundPayment
+	 */
+	protected function createOutbound($entity)
+	{
+		return new KreaZSGoOutboundPayment($this->db, $entity, getDolGlobalString('KREAZSGO_SOURCE_VAT'));
 	}
 
 	/**

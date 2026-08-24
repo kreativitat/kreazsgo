@@ -2,7 +2,7 @@
 
 Copyright (C) 2026 Kreativität Works <mail@kreativitat.com>
 
-This manual documents the ZS GO API calls implemented by KreaZSGo 1.4.0 and
+This manual documents the ZS GO API calls implemented by KreaZSGo 1.5.0 and
 the invoice data that the module consumes. It is an implementation reference,
 not an official ZS GO API specification. Upstream response formats may change.
 
@@ -14,13 +14,15 @@ KreaZSGo uses the authenticated ZS GO web API to:
 - discover invoice headers, optionally within a date range;
 - retrieve full invoice details;
 - resolve ZS GO product-type UUIDs as products or services;
-- resolve customer receipts and payment-method UUIDs; and
+- resolve customer receipts and payment-method UUIDs;
+- create and verify ZS GO customer receipts for eligible Dolibarr payments; and
 - synchronize eligible documents through native Dolibarr invoice, stock,
   payment, bank, and accounting lifecycles.
 
-The integration is read-only toward ZS GO. It does not create, edit, cancel, or
-settle documents in ZS GO. Its writes are limited to the configured Dolibarr
-entity and use native business-object lifecycles.
+Invoice intake remains read-only. When explicitly enabled, the outbound payment
+worker creates ZS GO `RC` customer receipts; it does not edit or cancel existing
+ZS GO fiscal documents. Dolibarr writes remain limited to the configured entity
+and use native business-object lifecycles.
 
 ## Tenant and configuration model
 
@@ -43,6 +45,11 @@ Each Dolibarr entity has its own configuration:
 | `KREAZSGO_CUSTOMER_ACCOUNT` | Customer control account |
 | `KREAZSGO_SALES_JOURNAL` | Sales journal |
 | `KREAZSGO_BANK_JOURNAL` | Bank journal |
+| `KREAZSGO_OUTBOUND_PAYMENT_ENABLED` | Enables transactional queuing and post-commit ZS GO receipt creation |
+| `KREAZSGO_OUTBOUND_RECEIPT_SERIES_ID` | Explicit ZS GO series for outbound receipts |
+| `KREAZSGO_OUTBOUND_RECEIPT_TYPE_ID` | Explicit ZS GO document type; it must resolve to `RC` |
+| `KREAZSGO_OUTBOUND_PAYMENT_METHOD_TRANSFER_ID` | ZS GO method UUID for the configured Dolibarr transfer mode |
+| `KREAZSGO_OUTBOUND_PAYMENT_METHOD_CARD_ID` | ZS GO method UUID for the configured Dolibarr card mode |
 
 The client rejects URLs that do not use HTTPS or whose hostname does not match
 the configured VAT. User information and custom ports are not accepted. API
@@ -100,6 +107,10 @@ a `data` value or a non-empty `redirect` value.
 | `POST /api/v1/dynamic-options/get-data` | Resolves product-type UUID semantics | First invoice detail retrieved by a client instance |
 | `POST /api/v1/treasury/customers/view-document` | Retrieves a related customer receipt and its invoice allocations | Paid-state reconciliation |
 | `POST /api/v1/entities/payments/latest/{page}/{perPage}` | Resolves payment-method UUID descriptions | Payment-mode mapping |
+| `POST /api/v1/treasury/get-documents` | Lists a customer's currently allocatable documents | Outbound receipt preflight |
+| `POST /api/v1/treasury/simulate` | Calculates the selected receipt allocations | Outbound exact-total preflight |
+| `POST /api/v1/treasury/customers/create` | Creates an `RC` customer receipt | Explicitly enabled outbound payment worker |
+| `POST /api/v1/dynamic-options/get-data` | Resolves receipt series, document types, and sale payment methods | Setup and pre-write validation |
 | `POST /api/v1/documents/export/saft` | Requests a SAF-T export | Client method available; not exposed by the current UI |
 | `POST /api/v1/documents/export/saft/history` | Lists SAF-T export history | Client method available; not exposed by the current UI |
 
@@ -243,12 +254,76 @@ different visible entity is never reused.
 
 ### Resolve customer receipts
 
-For a paid invoice (`estado=7`), related `RC` documents are retrieved from
+Related `RC` documents are retrieved for both fully and partially paid invoices from
 `/api/v1/treasury/customers/view-document`. Each matching allocation uses
 `documentos_cc_detalhes_id` as its stable idempotency key and provides the
 receipt date and exact amount. The receipt payment-method UUID is resolved
 through `/api/v1/entities/payments/latest/1/100` and mapped to the configured
 Dolibarr transfer or card payment mode.
+
+### Create a receipt from a Dolibarr payment
+
+`PAYMENT_CUSTOMER_CREATE` never makes an HTTP request. While Dolibarr still owns
+the payment transaction, the KreaZSGo trigger stores the payment and its eligible
+API-imported invoice allocations in the entity-scoped outbound outbox. A separate
+five-minute native cron method, `KreaZSGoCron::exportCustomerPayments()`, performs
+the remote work only after that transaction has committed.
+
+The worker resolves current ZS GO options through `dynamic-options/get-data`:
+
+- `getSeriesOptions` with `context=create`;
+- `getDocumentTypesBillings` filtered to `RC` and `RGC`, while accepting only
+  the configured `RC` type; and
+- `getMethodPaymentsOptions` with `entity=sale`.
+
+For each queued payment, `POST /api/v1/treasury/get-documents` receives the
+stable source customer identifier in `cliente`. Every queued invoice must match
+exactly one pending row by stable ID, exact document number, or exact
+series/number, and its current `total_pendente` must cover the allocation.
+
+The module then calls `POST /api/v1/treasury/simulate` with the selected pending
+document rows. Each row retains the upstream fields and adds `key`, `punit`, and
+`selected=true`. The simulated total must equal the tracked Dolibarr allocation
+total to the cent.
+
+Only after those checks does it call `POST /api/v1/treasury/customers/create`:
+
+```json
+{
+  "client_id": "<ZS_GO_CUSTOMER_ID>",
+  "nome": "Customer name",
+  "clientes_nif": "999999990",
+  "email": "customer@example.invalid",
+  "series": "<CONFIGURED_SERIES_ID>",
+  "doc_type": "<CONFIGURED_RC_TYPE_ID>",
+  "date": "2026-08-24",
+  "tipo_pagamento": "<CONFIGURED_METHOD_UUID>",
+  "coin": "EUR",
+  "obs": "KreaZSGo:<ENTITY>:payment:<PAYMENT_ID>",
+  "total": "100.00",
+  "desconto_tipo": 0,
+  "desconto": 0,
+  "documents": "<JSON_ENCODED_SELECTED_DOCUMENT_ROWS>",
+  "page": "customers"
+}
+```
+
+The `obs` marker is the remote idempotency marker. The worker directly reads the
+created receipt and verifies its customer, date, method, total, marker, and every
+allocation ID/amount before marking the outbox item successful.
+
+One ZS GO receipt is created per Dolibarr payment. It may contain partial
+allocations across multiple API-imported invoices, but all tracked invoices must
+belong to the same stable ZS GO customer. Any allocation to a non-imported invoice
+is deliberately excluded from the ZS GO receipt.
+
+If transport or readback becomes ambiguous after the create attempt, the item
+enters `reconcile`. It searches related receipts for the exact marker and never
+automatically repeats the create request. Missing/ambiguous pending documents,
+changed Dolibarr allocations, unsupported payment modes, or conflicting remote
+balances enter `conflict` and require operator review. A Dolibarr payment may be
+deleted while its item is only `pending` or `retry`; deletion is blocked once a
+receipt exists or may exist.
 
 ### SAF-T export endpoints
 

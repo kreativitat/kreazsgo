@@ -48,6 +48,8 @@ class KreaZSGoLifecycle
 	private $entity;
 	/** @var array<string,mixed> */
 	private $config;
+	/** @var bool|null */
+	private $outboundTablesAvailable;
 
 	/**
 	 * @param DoliDB $db Database handler
@@ -353,26 +355,48 @@ class KreaZSGoLifecycle
 			throw new RuntimeException('ZS GO returned an invalid receipt allocation.');
 		}
 		$externalId = (string) ($receipt['source_uid'] ?? '').':'.$allocationUid;
-		$sql = 'SELECT p.rowid, p.fk_bank, p.amount, pf.fk_facture, pf.amount AS allocated_amount';
-		$sql .= ' FROM '.$this->db->prefix().'paiement p';
-		$sql .= ' LEFT JOIN '.$this->db->prefix().'paiement_facture pf ON pf.fk_paiement=p.rowid';
-		$sql .= ' WHERE p.entity='.$this->entity;
-		$sql .= " AND p.ext_payment_site='kreazsgo'";
-		$sql .= " AND p.ext_payment_id='".$this->db->escape($externalId)."'";
-		$resql = $this->db->query($sql);
-		if (!$resql) {
-			throw new RuntimeException('Unable to check KreaZSGo payment idempotency: '.$this->db->lasterror());
+		$existing = null;
+		if ($this->outboundTablesAvailable()) {
+			$sql = 'SELECT p.rowid, p.fk_bank, p.amount, pf.fk_facture, pf.amount AS allocated_amount, 1 AS outbound_match';
+			$sql .= ' FROM '.$this->db->prefix().'kreazsgo_outbound_payment_line l';
+			$sql .= ' INNER JOIN '.$this->db->prefix().'kreazsgo_outbound_payment o ON o.rowid=l.fk_outbound AND o.entity=l.entity';
+			$sql .= ' INNER JOIN '.$this->db->prefix().'paiement p ON p.rowid=l.fk_paiement AND p.entity=l.entity';
+			$sql .= ' INNER JOIN '.$this->db->prefix().'paiement_facture pf ON pf.fk_paiement=p.rowid AND pf.fk_facture=l.fk_facture';
+			$sql .= ' WHERE l.entity='.$this->entity;
+			$sql .= ' AND l.fk_facture='.(int) $invoice->id;
+			$sql .= " AND l.zsgo_receipt_uid='".$this->db->escape((string) ($receipt['source_uid'] ?? ''))."'";
+			$sql .= " AND l.zsgo_allocation_uid='".$this->db->escape($allocationUid)."'";
+			$resql = $this->db->query($sql);
+			if (!$resql) {
+				throw new RuntimeException('Unable to check outbound KreaZSGo receipt idempotency: '.$this->db->lasterror());
+			}
+			if ($this->db->num_rows($resql) > 1) {
+				throw new RuntimeException('A KreaZSGo outbound receipt allocation matches multiple Dolibarr payment links.');
+			}
+			$existing = $this->db->fetch_object($resql);
 		}
-		if ($this->db->num_rows($resql) > 1) {
-			throw new RuntimeException('A KreaZSGo receipt allocation matches multiple Dolibarr payment links.');
+		if (!$existing) {
+			$sql = 'SELECT p.rowid, p.fk_bank, p.amount, pf.fk_facture, pf.amount AS allocated_amount, 0 AS outbound_match';
+			$sql .= ' FROM '.$this->db->prefix().'paiement p';
+			$sql .= ' LEFT JOIN '.$this->db->prefix().'paiement_facture pf ON pf.fk_paiement=p.rowid';
+			$sql .= ' WHERE p.entity='.$this->entity;
+			$sql .= " AND p.ext_payment_site='kreazsgo'";
+			$sql .= " AND p.ext_payment_id='".$this->db->escape($externalId)."'";
+			$resql = $this->db->query($sql);
+			if (!$resql) {
+				throw new RuntimeException('Unable to check KreaZSGo payment idempotency: '.$this->db->lasterror());
+			}
+			if ($this->db->num_rows($resql) > 1) {
+				throw new RuntimeException('A KreaZSGo receipt allocation matches multiple Dolibarr payment links.');
+			}
+			$existing = $this->db->fetch_object($resql);
 		}
-		$existing = $this->db->fetch_object($resql);
 		$payment = new Paiement($this->db);
 		$created = 0;
 		if ($existing) {
 			if ((int) $existing->fk_facture !== (int) $invoice->id
 				|| abs((float) $existing->allocated_amount - $amount) > 0.005
-				|| abs((float) $existing->amount - $amount) > 0.005) {
+				|| (empty($existing->outbound_match) && abs((float) $existing->amount - $amount) > 0.005)) {
 				throw new RuntimeException('An existing KreaZSGo payment does not match its source receipt allocation.');
 			}
 			if ($payment->fetch((int) $existing->rowid) <= 0) {
@@ -448,6 +472,16 @@ class KreaZSGoLifecycle
 		}
 
 		return array('payment' => $created, 'bank' => $bankCreated, 'accounting_pending' => $accountingPending);
+	}
+
+	/** @return bool */
+	private function outboundTablesAvailable()
+	{
+		if ($this->outboundTablesAvailable === null) {
+			$fields = $this->db->DDLInfoTable($this->db->prefix().'kreazsgo_outbound_payment_line');
+			$this->outboundTablesAvailable = is_array($fields) && !empty($fields);
+		}
+		return $this->outboundTablesAvailable;
 	}
 
 	/**

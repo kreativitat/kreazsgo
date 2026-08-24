@@ -105,6 +105,60 @@ if ($resql && $db->num_rows($resql) > 0) {
 	$hasOpenFiscalPeriod = true;
 }
 
+$zsgoSeriesOptions = array();
+$zsgoReceiptTypeOptions = array();
+$zsgoPaymentMethodOptions = array();
+$outboundOptionWarning = '';
+$currentSeries = getDolGlobalString('KREAZSGO_OUTBOUND_RECEIPT_SERIES_ID');
+if ($currentSeries !== '') {
+	$zsgoSeriesOptions[$currentSeries] = $currentSeries.' - '.$langs->trans('KreaZSGoConfiguredValue');
+}
+$currentReceiptType = getDolGlobalString('KREAZSGO_OUTBOUND_RECEIPT_TYPE_ID');
+if ($currentReceiptType !== '') {
+	$zsgoReceiptTypeOptions[$currentReceiptType] = $currentReceiptType.' - '.$langs->trans('KreaZSGoConfiguredValue');
+}
+foreach (array(
+	getDolGlobalString('KREAZSGO_OUTBOUND_PAYMENT_METHOD_TRANSFER_ID'),
+	getDolGlobalString('KREAZSGO_OUTBOUND_PAYMENT_METHOD_CARD_ID'),
+) as $currentPaymentMethod) {
+	if ($currentPaymentMethod !== '') {
+		$zsgoPaymentMethodOptions[$currentPaymentMethod] = $currentPaymentMethod.' - '.$langs->trans('KreaZSGoConfiguredValue');
+	}
+}
+if (getDolGlobalString('KREAZSGO_BASE_URL') !== ''
+	&& getDolGlobalString('KREAZSGO_SOURCE_VAT') !== ''
+	&& getDolGlobalString('KREAZSGO_USERNAME') !== ''
+	&& getDolGlobalString('KREAZSGO_PASSWORD_KEY') !== '') {
+	try {
+		$receiptOptions = KreaZSGoClient::fromDolibarrConfiguration()->getReceiptOptions();
+		foreach ($receiptOptions['series'] as $row) {
+			$id = trim((string) ($row['id'] ?? ''));
+			$label = trim((string) ($row['name'] ?? $row['description'] ?? $row['label'] ?? ''));
+			if ($id !== '') {
+				$zsgoSeriesOptions[$id] = $id.($label !== '' ? ' - '.$label : '');
+			}
+		}
+		foreach ($receiptOptions['document_types'] as $row) {
+			$id = trim((string) ($row['id'] ?? ''));
+			$sigla = strtoupper(trim((string) ($row['sigla'] ?? '')));
+			$label = trim((string) ($row['name'] ?? $row['description'] ?? ''));
+			if ($id !== '' && $sigla === 'RC') {
+				$zsgoReceiptTypeOptions[$id] = $id.' - RC'.($label !== '' ? ' - '.$label : '');
+			}
+		}
+		foreach ($receiptOptions['payment_methods'] as $row) {
+			$id = trim((string) ($row['id'] ?? ''));
+			$label = trim((string) ($row['name'] ?? $row['description'] ?? $row['label'] ?? ''));
+			if ($id !== '') {
+				$zsgoPaymentMethodOptions[$id] = $id.($label !== '' ? ' - '.$label : '');
+			}
+		}
+	} catch (Throwable $e) {
+		$outboundOptionWarning = $langs->trans('KreaZSGoOutboundOptionsUnavailable', $e->getMessage());
+		dol_syslog('KreaZSGo setup could not load receipt options: '.$e->getMessage(), LOG_WARNING);
+	}
+}
+
 if ($action === 'update') {
 	$validSelections = array(
 		'KREAZSGO_CRON_INTERVAL_MINUTES' => array(5, 15, 30, 60, 180),
@@ -136,6 +190,22 @@ if ($action === 'update') {
 			setEventMessages($langs->trans('KreaZSGoInvalidLifecycleConfiguration'), null, 'errors');
 			$action = '';
 			break;
+		}
+	}
+	if ($action === 'update' && GETPOSTINT('KREAZSGO_OUTBOUND_PAYMENT_ENABLED')) {
+		$outboundSelections = array(
+			'KREAZSGO_OUTBOUND_RECEIPT_SERIES_ID' => $zsgoSeriesOptions,
+			'KREAZSGO_OUTBOUND_RECEIPT_TYPE_ID' => $zsgoReceiptTypeOptions,
+			'KREAZSGO_OUTBOUND_PAYMENT_METHOD_TRANSFER_ID' => $zsgoPaymentMethodOptions,
+			'KREAZSGO_OUTBOUND_PAYMENT_METHOD_CARD_ID' => $zsgoPaymentMethodOptions,
+		);
+		foreach ($outboundSelections as $name => $allowed) {
+			$value = GETPOST($name, 'alphanohtml');
+			if ($value === '' || !array_key_exists($value, $allowed)) {
+				setEventMessages($langs->trans('KreaZSGoInvalidOutboundConfiguration'), null, 'errors');
+				$action = '';
+				break;
+			}
 		}
 	}
 }
@@ -226,6 +296,21 @@ $item->helpText = $langs->transnoentities('KREAZSGO_SALES_JOURNALTooltip');
 $item = $formSetup->newItem('KREAZSGO_BANK_JOURNAL')->setAsSelect($bankJournalOptions);
 $item->helpText = $langs->transnoentities('KREAZSGO_BANK_JOURNALTooltip');
 
+$item = $formSetup->newItem('KREAZSGO_OUTBOUND_PAYMENT_ENABLED')->setAsYesNo();
+$item->helpText = $langs->transnoentities('KREAZSGO_OUTBOUND_PAYMENT_ENABLEDTooltip');
+
+$item = $formSetup->newItem('KREAZSGO_OUTBOUND_RECEIPT_SERIES_ID')->setAsSelect($zsgoSeriesOptions);
+$item->helpText = $langs->transnoentities('KREAZSGO_OUTBOUND_RECEIPT_SERIES_IDTooltip');
+
+$item = $formSetup->newItem('KREAZSGO_OUTBOUND_RECEIPT_TYPE_ID')->setAsSelect($zsgoReceiptTypeOptions);
+$item->helpText = $langs->transnoentities('KREAZSGO_OUTBOUND_RECEIPT_TYPE_IDTooltip');
+
+$item = $formSetup->newItem('KREAZSGO_OUTBOUND_PAYMENT_METHOD_TRANSFER_ID')->setAsSelect($zsgoPaymentMethodOptions);
+$item->helpText = $langs->transnoentities('KREAZSGO_OUTBOUND_PAYMENT_METHOD_TRANSFER_IDTooltip');
+
+$item = $formSetup->newItem('KREAZSGO_OUTBOUND_PAYMENT_METHOD_CARD_ID')->setAsSelect($zsgoPaymentMethodOptions);
+$item->helpText = $langs->transnoentities('KREAZSGO_OUTBOUND_PAYMENT_METHOD_CARD_IDTooltip');
+
 if ($action === 'testconnection') {
 	$postedToken = GETPOST('token', 'alphanohtml');
 	if ($postedToken === '' || !function_exists('currentToken') || !hash_equals((string) currentToken(), (string) $postedToken)) {
@@ -271,6 +356,11 @@ $head = kreazsgoAdminPrepareHead();
 print dol_get_fiche_head($head, 'settings', $langs->trans($title), -1, 'kreazsgo@kreazsgo');
 print '<div class="opacitymedium">'.$langs->trans('KreaZSGoSetupPage').'</div><br>';
 print $formSetup->generateOutput(true);
+
+if ($outboundOptionWarning !== '') {
+	print '<div class="warning">'.img_picto('', 'warning', 'class="pictofixedwidth"');
+	print dol_escape_htmltag($outboundOptionWarning).'</div><br>';
+}
 
 if (!$hasOpenFiscalPeriod) {
 	print '<div class="warning">'.img_picto('', 'warning', 'class="pictofixedwidth"');

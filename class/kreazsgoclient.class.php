@@ -162,6 +162,107 @@ class KreaZSGoClient
 	}
 
 	/**
+	 * Return the current receipt-creation options exposed by ZS GO.
+	 *
+	 * @return array{series:array<int,array<string,mixed>>,document_types:array<int,array<string,mixed>>,payment_methods:array<int,array<string,mixed>>}
+	 */
+	public function getReceiptOptions()
+	{
+		$seriesResponse = $this->requestJson(
+			'POST',
+			'/api/v1/dynamic-options/get-data',
+			array('method' => 'getSeriesOptions', 'context' => 'create'),
+			true
+		);
+		$typeResponse = $this->requestJson(
+			'POST',
+			'/api/v1/dynamic-options/get-data',
+			array('method' => 'getDocumentTypesBillings', 'filterSigla' => array('RC', 'RGC')),
+			true
+		);
+		$paymentResponse = $this->requestJson(
+			'POST',
+			'/api/v1/dynamic-options/get-data',
+			array('method' => 'getMethodPaymentsOptions', 'entity' => 'sale'),
+			true
+		);
+
+		return array(
+			'series' => $this->optionRows($seriesResponse),
+			'document_types' => $this->optionRows($typeResponse),
+			'payment_methods' => $this->optionRows($paymentResponse),
+		);
+	}
+
+	/**
+	 * List customer documents that currently have an allocatable balance.
+	 *
+	 * @param string $customerId Stable ZS GO customer identifier
+	 * @return array<int,array<string,mixed>>
+	 */
+	public function listPendingCustomerDocuments($customerId)
+	{
+		$customerId = trim((string) $customerId);
+		if ($customerId === '') {
+			throw new InvalidArgumentException('The ZS GO customer identifier is required.');
+		}
+		$response = $this->requestJson('POST', '/api/v1/treasury/get-documents', array('cliente' => $customerId), true);
+		return $this->extractRows($response);
+	}
+
+	/**
+	 * Ask ZS GO to calculate a receipt before the fiscal write.
+	 *
+	 * @param array<int,array<string,mixed>> $documents Pending-document allocations
+	 * @return array<string,mixed>
+	 */
+	public function simulateCustomerReceipt(array $documents)
+	{
+		if (empty($documents)) {
+			throw new InvalidArgumentException('At least one ZS GO receipt allocation is required.');
+		}
+		return $this->requestJson('POST', '/api/v1/treasury/simulate', array('documents' => $documents), true);
+	}
+
+	/**
+	 * Create a ZS GO customer receipt.
+	 *
+	 * @param array<string,mixed> $payload Validated receipt payload
+	 * @return array<string,mixed>
+	 */
+	public function createCustomerReceipt(array $payload)
+	{
+		return $this->requestJson('POST', '/api/v1/treasury/customers/create', $payload, true);
+	}
+
+	/**
+	 * Fetch and normalize one ZS GO customer receipt.
+	 *
+	 * @param string|int $receiptId Stable receipt identifier
+	 * @return array<string,mixed>
+	 */
+	public function fetchCustomerReceipt($receiptId)
+	{
+		$receiptId = trim((string) $receiptId);
+		if ($receiptId === '' || !ctype_digit($receiptId)) {
+			throw new InvalidArgumentException('Invalid ZS GO customer receipt identifier.');
+		}
+		$response = $this->requestJson(
+			'POST',
+			'/api/v1/treasury/customers/view-document',
+			array('page' => 'customers', 'id' => (int) $receiptId),
+			true
+		);
+		$data = isset($response['data']) && is_array($response['data']) ? $response['data'] : $response;
+		$receipt = isset($data['document']) && is_array($data['document']) ? $data['document'] : $data;
+		if (empty($receipt)) {
+			throw new RuntimeException('ZS GO returned an incomplete customer receipt response.');
+		}
+
+		return $this->normalizeCustomerReceipt($receipt, $receiptId);
+	}
+
+	/**
 	 * Start a SAF-T export through the same authenticated API.
 	 *
 	 * @param array<string,mixed> $payload Validated export payload
@@ -229,6 +330,8 @@ class KreaZSGoClient
 		return array(
 			'source_kind' => 'api',
 			'source_uid' => (string) $sourceId,
+			'source_series' => trim((string) ($document['serie'] ?? '')),
+			'source_number' => trim((string) ($document['numero'] ?? '')),
 			'invoice_no' => trim((string) ($document['codename'] ?? $document['codname'] ?? '')),
 			'invoice_type' => $invoiceType,
 			'source_status' => (string) ($document['estado'] ?? $statusData['code'] ?? ''),
@@ -237,6 +340,7 @@ class KreaZSGoClient
 			'due_date' => substr((string) ($document['data_vencimento'] ?? ''), 0, 10),
 			'currency' => strtoupper((string) ($document['moeda'] ?? 'EUR')),
 			'customer' => array(
+				'source_uid' => trim((string) ($customer['id'] ?? $document['clientes_id'] ?? $document['cliente_id'] ?? '')),
 				'name' => trim((string) ($document['clientes_nome'] ?? $customer['nome'] ?? 'ZS GO customer')),
 				'vat' => preg_replace('/\s+/', '', $vat),
 				'country' => $country !== '' ? $country : 'PT',
@@ -262,11 +366,6 @@ class KreaZSGoClient
 	 */
 	private function normalizeReceiptAllocations(array $document)
 	{
-		$status = (string) ($document['estado'] ?? '');
-		if ($status !== '7') {
-			return array();
-		}
-
 		$series = trim((string) ($document['serie'] ?? ''));
 		$number = trim((string) ($document['numero'] ?? ''));
 		$allocations = array();
@@ -285,39 +384,84 @@ class KreaZSGoClient
 				throw new RuntimeException('ZS GO returned a customer receipt without a stable identifier.');
 			}
 			$receiptId = (int) $matches[1];
-			$response = $this->requestJson(
-				'POST',
-				'/api/v1/treasury/customers/view-document',
-				array('page' => 'customers', 'id' => $receiptId),
-				true
-			);
-			$data = isset($response['data']) && is_array($response['data']) ? $response['data'] : $response;
-			$receipt = isset($data['document']) && is_array($data['document']) ? $data['document'] : $data;
+			$receipt = $this->fetchCustomerReceipt($receiptId);
 			$this->loadPaymentMethodMap();
-			$methodId = trim((string) ($receipt['tipo_pagamento'] ?? ''));
-			foreach ((array) ($receipt['detalhes'] ?? array()) as $detail) {
+			$methodId = trim((string) ($receipt['payment_method_uid'] ?? ''));
+			foreach ((array) ($receipt['allocations'] ?? array()) as $detail) {
 				if (!is_array($detail)
-					|| trim((string) ($detail['origem_serie'] ?? '')) !== $series
-					|| trim((string) ($detail['origem_numero'] ?? '')) !== $number) {
+					|| trim((string) ($detail['source_series'] ?? '')) !== $series
+					|| trim((string) ($detail['source_number'] ?? '')) !== $number) {
 					continue;
 				}
-				$allocationId = trim((string) ($detail['documentos_cc_detalhes_id'] ?? ''));
+				$allocationId = trim((string) ($detail['allocation_uid'] ?? ''));
 				if ($allocationId === '') {
 					throw new RuntimeException('ZS GO returned a receipt allocation without a stable identifier.');
 				}
 				$allocations[] = array(
 					'source_uid' => (string) $receiptId,
 					'allocation_uid' => $allocationId,
-					'receipt_no' => trim((string) ($receipt['codename'] ?? $related['codename'] ?? 'RC')),
-					'date' => substr((string) ($receipt['data_hora'] ?? $receipt['data'] ?? ''), 0, 10),
-					'amount' => $this->decimalString($detail['total_pago'] ?? '0'),
+					'receipt_no' => trim((string) ($receipt['receipt_no'] ?? $related['codename'] ?? 'RC')),
+					'date' => (string) $receipt['date'],
+					'amount' => $this->decimalString($detail['amount'] ?? '0'),
 					'payment_method_uid' => $methodId,
 					'payment_method' => (string) ($this->paymentMethodMap[$methodId] ?? ''),
+					'observations' => (string) ($receipt['observations'] ?? ''),
 				);
 			}
 		}
 
 		return $allocations;
+	}
+
+	/**
+	 * Normalize a raw customer receipt into stable fiscal and allocation fields.
+	 *
+	 * @param array<string,mixed> $receipt Raw ZS GO receipt
+	 * @param string              $fallbackId Requested receipt identifier
+	 * @return array<string,mixed>
+	 */
+	private function normalizeCustomerReceipt(array $receipt, $fallbackId)
+	{
+		$allocations = array();
+		foreach ((array) ($receipt['detalhes'] ?? array()) as $detail) {
+			if (!is_array($detail)) {
+				continue;
+			}
+			$allocationUid = trim((string) ($detail['documentos_cc_detalhes_id'] ?? ''));
+			if ($allocationUid === '') {
+				throw new RuntimeException('ZS GO returned a receipt allocation without a stable identifier.');
+			}
+			$allocations[] = array(
+				'allocation_uid' => $allocationUid,
+				'source_series' => trim((string) ($detail['origem_serie'] ?? '')),
+				'source_document' => trim((string) ($detail['origem_doc'] ?? '')),
+				'source_number' => trim((string) ($detail['origem_numero'] ?? '')),
+				'amount' => $this->decimalString($detail['total_pago'] ?? '0'),
+			);
+		}
+
+		return array(
+			'source_uid' => trim((string) ($receipt['id'] ?? $receipt['documentos_cc_id'] ?? $fallbackId)),
+			'receipt_no' => trim((string) ($receipt['codename'] ?? '')),
+			'date' => substr((string) ($receipt['data_hora'] ?? $receipt['data'] ?? ''), 0, 10),
+			'total' => $this->decimalString($receipt['total_geral'] ?? $receipt['total'] ?? '0'),
+			'customer_uid' => trim((string) ($receipt['clientes_id'] ?? '')),
+			'customer_vat' => preg_replace('/\s+/', '', (string) ($receipt['clientes_nif'] ?? '')),
+			'payment_method_uid' => trim((string) ($receipt['tipo_pagamento'] ?? '')),
+			'observations' => trim((string) ($receipt['observacoes'] ?? '')),
+			'status' => (string) ($receipt['estado'] ?? ''),
+			'allocations' => $allocations,
+		);
+	}
+
+	/**
+	 * @param array<string,mixed> $response Dynamic-options response
+	 * @return array<int,array<string,mixed>>
+	 */
+	private function optionRows(array $response)
+	{
+		$data = isset($response['data']) && is_array($response['data']) ? $response['data'] : $response;
+		return $this->extractRows($data);
 	}
 
 	/**
@@ -412,7 +556,7 @@ class KreaZSGoClient
 	 * @param array<int,string>   $extraHeaders Additional headers
 	 * @return array<string,mixed>
 	 */
-	private function requestJson($method, $path, array $payload, $authenticate, array $extraHeaders = array())
+	protected function requestJson($method, $path, array $payload, $authenticate, array $extraHeaders = array())
 	{
 		if ($authenticate) {
 			$this->authenticate();
@@ -472,7 +616,7 @@ class KreaZSGoClient
 			CURLOPT_COOKIEFILE => $this->cookieFile,
 			CURLOPT_COOKIEJAR => $this->cookieFile,
 			CURLOPT_HTTPHEADER => $headers,
-			CURLOPT_USERAGENT => 'KreaZSGo/1.1.0 Dolibarr',
+			CURLOPT_USERAGENT => 'KreaZSGo/1.5.0 Dolibarr',
 			CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
 			CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
 		);

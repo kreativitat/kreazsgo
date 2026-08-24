@@ -1,1 +1,1 @@
--- KreaZSGo uses versioned table creation files. No all-version data migration is required for 1.1.0.
+-- KreaZSGo uses versioned table creation files. Version 1.5.0 adds the outbound-payment outbox tables.
