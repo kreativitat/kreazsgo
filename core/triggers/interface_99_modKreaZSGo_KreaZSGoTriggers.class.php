@@ -38,7 +38,7 @@ class InterfaceKreaZSGoTriggers extends DolibarrTriggers
 		$this->name = 'KreaZSGoTriggers';
 		$this->family = 'kreazsgo';
 		$this->description = 'Queues Dolibarr customer payments for safe ZS GO receipt synchronization.';
-		$this->version = '1.5.0';
+		$this->version = '1.5.1';
 		$this->picto = 'file-invoice-dollar';
 	}
 

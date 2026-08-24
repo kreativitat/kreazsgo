@@ -170,7 +170,7 @@ function secureUnlink($path)
  */
 function mkdirAndCheck($path)
 {
-	if (mkdir($path)) {
+	if (mkdir($path, 0755)) {
 		clearstatcache();
 		if (is_dir($path)) {
 			return true;
@@ -261,9 +261,11 @@ function zipDir($folder, &$zip, $root = "")
 			continue;
 		} //skip . ..
 		$src = $folder . '/' . $f;
-		$dst = substr($f->getPathname(), strlen($root));
+		$dst = ltrim(substr($f->getPathname(), strlen($root)), '/');
 		if ($f->isDir()) {
-			if ($zip->addEmptyDir($dst)) {
+			$dst = rtrim($dst, '/').'/';
+			if ($zip->addEmptyDir($dst)
+				&& $zip->setExternalAttributesName($dst, ZipArchive::OPSYS_UNIX, 040755 << 16)) {
 				if (zipDir($src, $zip, $root)) {
 					continue;
 				} else {

@@ -616,7 +616,7 @@ class KreaZSGoClient
 			CURLOPT_COOKIEFILE => $this->cookieFile,
 			CURLOPT_COOKIEJAR => $this->cookieFile,
 			CURLOPT_HTTPHEADER => $headers,
-			CURLOPT_USERAGENT => 'KreaZSGo/1.5.0 Dolibarr',
+			CURLOPT_USERAGENT => 'KreaZSGo/1.5.1 Dolibarr',
 			CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
 			CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
 		);

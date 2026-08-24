@@ -35,7 +35,7 @@ password, warehouse, bank account, payment modes, ledger accounts, and journals
 separately in every Dolibarr entity that uses the integration.
 Dolibarr stores the password as an encrypted secure-key constant.
 
-After upgrading an already enabled installation to 1.5.0, disable and re-enable
+After upgrading an already enabled installation to 1.5.1, disable and re-enable
 the module once in each intended entity so Dolibarr installs the outbox tables,
 payment trigger, and both cron jobs. Then review the setup before enabling either
 automatic direction.

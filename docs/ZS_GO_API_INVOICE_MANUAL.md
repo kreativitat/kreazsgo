@@ -2,7 +2,7 @@
 
 Copyright (C) 2026 Kreativität Works <mail@kreativitat.com>
 
-This manual documents the ZS GO API calls implemented by KreaZSGo 1.5.0 and
+This manual documents the ZS GO API calls implemented by KreaZSGo 1.5.1 and
 the invoice data that the module consumes. It is an implementation reference,
 not an official ZS GO API specification. Upstream response formats may change.
 

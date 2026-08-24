@@ -45,7 +45,7 @@ class modKreaZSGo extends DolibarrModules
 		$this->descriptionlong = 'ModuleKreaZSGoDescLong';
 		$this->editor_name = 'Kreativität Works';
 		$this->editor_url = 'https://kreativitat.com';
-		$this->version = '1.5.0';
+		$this->version = '1.5.1';
 		$this->const_name = 'MAIN_MODULE_'.strtoupper($this->name);
 		$this->picto = 'file-invoice-dollar';
 
