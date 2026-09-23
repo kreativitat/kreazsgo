@@ -7,6 +7,10 @@ upload as a controlled fallback.
 It can also create the corresponding ZS GO customer receipt when a native
 Dolibarr customer payment is allocated to an API-imported invoice.
 
+Published by [Kreativität Works](https://kreativitat.com). The module appears in
+the **Kreativität Works** family and uses stable module ID **156569** within the
+[registered publisher range 156550–156599](https://wiki.dolibarr.org/index.php/List_of_modules_id).
+
 ## Safety model
 
 - Every import is scoped to the active Dolibarr entity and configured source VAT.
@@ -35,10 +39,14 @@ password, warehouse, bank account, payment modes, ledger accounts, and journals
 separately in every Dolibarr entity that uses the integration.
 Dolibarr stores the password as an encrypted secure-key constant.
 
-After upgrading an already enabled installation to 1.5.1, disable and re-enable
+When upgrading an already enabled installation from before 1.5.0, disable and re-enable
 the module once in each intended entity so Dolibarr installs the outbox tables,
 payment trigger, and both cron jobs. Then review the setup before enabling either
 automatic direction.
+
+The 1.5.2 branding update requires no database migration or module reactivation
+when upgrading from 1.5.1. Refresh the Modules setup page to see the new family;
+the module ID and permission IDs are unchanged.
 
 Grant the read and import permissions only to the relevant users. The import
 page can preview API invoices by date or preview a SAF-T XML/ZIP before selected

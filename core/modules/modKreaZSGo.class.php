@@ -36,16 +36,17 @@ class modKreaZSGo extends DolibarrModules
 		global $conf;
 
 		$this->db = $db;
+		// Stable module ID in the registered Kreativität Works range (156550-156599).
 		$this->numero = 156569;
 		$this->rights_class = 'kreazsgo';
-		$this->family = 'interface';
+		$this->family = 'Kreativität Works';
 		$this->module_position = '90';
 		$this->name = preg_replace('/^mod/i', '', get_class($this));
 		$this->description = 'ModuleKreaZSGoDesc';
 		$this->descriptionlong = 'ModuleKreaZSGoDescLong';
 		$this->editor_name = 'Kreativität Works';
 		$this->editor_url = 'https://kreativitat.com';
-		$this->version = '1.5.1';
+		$this->version = '1.5.2';
 		$this->const_name = 'MAIN_MODULE_'.strtoupper($this->name);
 		$this->picto = 'file-invoice-dollar';
 
